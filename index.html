@@ -578,6 +578,115 @@ textarea.dv-in { min-height: 130px; resize: vertical; line-height: 1.5; }
 
 <script>document.write('<script src="apps.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
+/* Keamanan dan unduhan langsung. Hasil pindai berasal dari scan.json (dibuat GitHub Actions + ClamAV). */
+var SCAN = {};
+var SEC = {
+  blue: ["Aman", "#1a73e8", "Tidak ada ancaman terdeteksi"],
+  green: ["Lumayan aman", "#01875f", "Hanya temuan ringan"],
+  yellow: ["Berisiko", "#f9ab00", "Ada temuan yang perlu diperhatikan"],
+  red: ["Hati-hati", "#c5221f", "Banyak temuan, unduhan diblokir"],
+  none: ["Belum dipindai", "#80868b", ""]
+};
+function secEsc(x) { return String(x == null ? "" : x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function secFmt(mb) { return mb < 1 ? Math.max(1, Math.round(mb * 1024)) + " KB" : (mb < 10 ? String(Math.round(mb * 10) / 10).replace(".", ",") : Math.round(mb)) + " MB"; }
+function secOf(it) { var s = SCAN[it.slug]; return s && s.src === it.url && s.status === "ok" && SEC[s.level] ? s.level : "none"; }
+function dlUrl(it) { var s = SCAN[it.slug]; return s && s.src === it.url && s.file ? s.file : it.url; }
+function ringSvg(l, z) {
+  var c = SEC[l][1];
+  return '<svg viewBox="0 0 48 48" width="' + z + '" height="' + z + '" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="' + c + '" fill-opacity=".18" stroke="' + c + '" stroke-width="5"/>' +
+    (l === "none" ? '<text x="24" y="31" text-anchor="middle" font-size="20" font-weight="700" fill="' + c + '" font-family="sans-serif">?</text>' : '<path d="M24 14l8 3v5.5c0 4.8-3.3 8.4-8 9.8-4.7-1.4-8-5-8-9.8V17z" fill="' + c + '"/>') + "</svg>";
+}
+function ringBtn(it) {
+  if (it.kind === "situs") return "";
+  return '<button class="ringb" type="button" data-sec="' + it.slug + '" aria-label="Keamanan">' + ringSvg(secOf(it), 48) + "<span>Keamanan</span></button>";
+}
+function secItem(slug) { for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].slug === slug) return ITEMS[i]; return null; }
+function closeSec() { var e = document.getElementById("secsh"); if (e) e.remove(); }
+function openSec(slug, mode) {
+  closeSec();
+  var it = secItem(slug); if (!it) return;
+  var s = SCAN[slug], l = secOf(it), body = "", chk = [];
+  if (l !== "none") {
+    body = "<p>Dipindai " + secEsc(s.at) + " oleh " + secEsc(s.by) + ".</p>" +
+      (s.threats && s.threats.length ? s.threats.map(function (t) { return '<div class="secrow"><span>' + secEsc(t.n) + "</span><b>" + secEsc(t.sev) + "</b></div>"; }).join("") : "<p><b>Tidak ada ancaman terdeteksi.</b></p>");
+    chk = [[s.apk, s.apk ? "File APK valid (berisi AndroidManifest)" : "Isi file tidak terbaca sebagai APK"], [1, "Ukuran file " + secFmt(s.mb)], [1, "SHA-256 " + String(s.sha256).slice(0, 16) + "…"]];
+    if (s.note) chk.push([1, s.note]);
+  } else if (s && s.status === "gagal" && s.src === it.url) body = "<p>" + secEsc(s.reason) + "</p>";
+  else body = "<p>Appora belum memindai aplikasi ini. Pemindaian berjalan otomatis setelah aplikasi diterbitkan, lalu hasilnya muncul di sini.</p>";
+  var banner = mode === "blocked" ? '<div class="secban bad">Unduhan diblokir karena ditemukan ancaman.</div>' : mode === "warn" ? '<div class="secban">Ada temuan pada file ini. Unduh hanya jika kamu percaya pengembangnya.</div>' : "";
+  var d = document.createElement("div"); d.id = "secsh"; d.className = "secbk";
+  d.innerHTML = '<div class="secsheet"><div style="display:flex;gap:14px;align-items:center">' + ringSvg(l, 64) + '<div><b style="font-size:20px">' + SEC[l][0] + '</b><div style="color:var(--ink-soft);font-size:13px">Keamanan ' + secEsc(it.name) + "</div></div></div>" + banner + body +
+    (chk.length ? '<div class="sech">Pemeriksaan</div>' + chk.map(function (x) { return '<div class="secrow" style="justify-content:flex-start"><b style="color:' + (x[0] ? "#01875f" : "#f9ab00") + '">' + (x[0] ? "✓" : "!") + "</b><span>" + secEsc(x[1]) + "</span></div>"; }).join("") : "") +
+    '<div class="sech">Arti warna</div>' + ["blue", "green", "yellow", "red"].map(function (k) { return '<div class="secrow" style="justify-content:flex-start;align-items:center"><i style="width:14px;height:14px;border-radius:50%;background:' + SEC[k][1] + ';flex:none"></i><span><b>' + SEC[k][0] + '</b><br><small style="color:var(--ink-soft)">' + SEC[k][2] + "</small></span></div>"; }).join("") +
+    '<p style="color:var(--ink-soft);font-size:12px">Biru berarti tidak ada deteksi saat dipindai, bukan jaminan mutlak.</p>' +
+    (mode === "warn" ? '<button class="btn-main" type="button" data-force="' + slug + '" style="margin-bottom:10px">Tetap unduh</button>' : "") +
+    '<button class="btn-main" type="button" data-sec-close="1" style="background:var(--surface);color:var(--ink)">Tutup</button></div>';
+  document.body.appendChild(d);
+}
+function sameOrigin(u) { try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; } }
+function progBox(name) {
+  var d = document.createElement("div"); d.className = "progbox";
+  d.innerHTML = '<b>' + secEsc(name) + '</b><div class="pbar"><i></i></div><small>Menyiapkan unduhan…</small>';
+  document.body.appendChild(d);
+  var i = d.querySelector("i"), sm = d.querySelector("small");
+  return {
+    set: function (f, got) { i.style.width = Math.round(f * 100) + "%"; sm.textContent = f ? Math.round(f * 100) + "% (" + secFmt(got / 1048576) + ")" : secFmt(got / 1048576) + " terunduh"; },
+    done: function () { i.style.width = "100%"; sm.textContent = "Selesai. Buka file dari notifikasi unduhan untuk memasang."; setTimeout(function () { d.remove(); }, 4500); },
+    fail: function (m) { sm.textContent = m; sm.style.color = "var(--bad)"; setTimeout(function () { d.remove(); }, 6000); }
+  };
+}
+function ownDownload(it, u) {
+  var box = progBox(it.name);
+  fetch(u, { cache: "no-store" }).then(function (r) {
+    if (!r.ok) throw new Error("File belum tersedia (" + r.status + "). Tunggu 1 sampai 2 menit setelah diunggah.");
+    var tot = +r.headers.get("Content-Length") || 0, rd = r.body && r.body.getReader ? r.body.getReader() : null, ch = [], got = 0;
+    if (!rd) return r.blob();
+    return (function pump() { return rd.read().then(function (x) { if (x.done) return new Blob(ch, { type: "application/vnd.android.package-archive" }); ch.push(x.value); got += x.value.length; box.set(tot ? got / tot : 0, got); return pump(); }); })();
+  }).then(function (b) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = decodeURIComponent(u.split("?")[0].split("/").pop()) || (it.slug + ".apk");
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    box.done();
+    if (window.recordDl) window.recordDl(it.slug);
+    setTimeout(function () { if (typeof route === "function" && /^#(app-|profil)/.test(location.hash)) route(true); }, 600);
+  }).catch(function (er) { box.fail(er.message || "Gagal mengunduh."); });
+}
+document.addEventListener("click", function (e) {
+  var t = e.target; if (!t || !t.closest) return;
+  var sc = t.closest("[data-sec]");
+  if (sc) { e.preventDefault(); e.stopPropagation(); openSec(sc.getAttribute("data-sec")); return; }
+  if (t.closest("[data-sec-close]") || t.classList.contains("secbk")) { closeSec(); return; }
+  var fo = t.closest("[data-force]");
+  if (fo) { var slug = fo.getAttribute("data-force"); closeSec(); var a0 = document.querySelector('[data-dl="' + slug + '"]'); if (a0) { a0.__ok = true; a0.click(); } return; }
+  var a = t.closest("[data-dl]"); if (!a) return;
+  var it = secItem(a.getAttribute("data-dl")); if (!it || it.kind === "situs") return;
+  var l = secOf(it);
+  if (l === "red") { e.preventDefault(); e.stopPropagation(); openSec(it.slug, "blocked"); return; }
+  if (l === "yellow" && !a.__ok) { e.preventDefault(); e.stopPropagation(); openSec(it.slug, "warn"); return; }
+  a.__ok = false;
+  var u = a.getAttribute("href");
+  if (sameOrigin(u)) { e.preventDefault(); e.stopPropagation(); ownDownload(it, u); }
+}, true);
+(function () {
+  var st = document.createElement("style");
+  st.textContent = ".ringb{margin-left:auto;flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;color:var(--ink-soft);font:inherit;font-size:11px;font-weight:500;cursor:pointer;padding:4px;border-radius:12px}.ringb:active{transform:scale(.94)}" +
+    ".secbk{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:90;display:flex;align-items:flex-end;justify-content:center}" +
+    ".secsheet{width:100%;max-width:640px;max-height:86vh;overflow:auto;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;padding:20px 18px calc(22px + env(safe-area-inset-bottom,0px));animation:secup .25s ease}@keyframes secup{from{transform:translateY(100%)}}" +
+    ".secrow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.sech{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-text);margin:18px 0 6px}" +
+    ".secban{margin:14px 0 4px;padding:10px 12px;border-radius:10px;background:#fef7e0;color:#7a5200;font-size:14px}.secban.bad{background:#fce8e6;color:#a50e0e}" +
+    ".progbox{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:95;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.25)}" +
+    ".pbar{height:6px;border-radius:3px;background:var(--surface-2);margin:8px 0 6px;overflow:hidden}.pbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}.progbox small{color:var(--ink-soft)}";
+  document.head.appendChild(st);
+  function load(u) { return fetch(u, { cache: "no-store" }).then(function (r) { if (!r.ok) throw 0; return r.json(); }); }
+  load("https://raw.githubusercontent.com/kingkaff13-boop/appora/main/scan.json?t=" + Date.now()).catch(function () { return load("scan.json?t=" + Date.now()); }).then(function (j) {
+    if (!j || !j.apps) return;
+    SCAN = j.apps;
+    for (var i = 0; i < ITEMS.length; i++) { var s = SCAN[ITEMS[i].slug]; if (s && s.status === "ok" && s.mb && s.src === ITEMS[i].url) ITEMS[i].size = secFmt(s.mb); }
+    var ae = document.activeElement;
+    if (typeof route === "function" && typeof user !== "undefined" && user && !(ae && /INPUT|TEXTAREA/.test(ae.tagName))) route(true);
+  }).catch(function () {});
+})();
+</script>
+<script>
 /* Daftar proyek. Isi "url" dengan tautan unduhan (misalnya rilis GitHub), lalu "version", "size", "updated", supaya tombol Unduh aktif dan info aplikasinya terisi. */
 var ITEMS = (window.APPORA_APPS || []).map(function (a) {
   var c = Object.assign({}, a), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.soon || "");
@@ -778,10 +887,10 @@ function detailHtml(it) {
   var upd = got && it.url && it.version && got.v !== it.version;
   var label = it.kind === "situs" ? "Buka situs" : (upd ? "Perbarui" : got ? "Unduh lagi" : "Unduh");
   var dl = it.url
-    ? '<a class="btn-main" data-dl="' + it.slug + '" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + ic(it.kind === "situs" ? "globe" : "download") + label + "</a>"
+    ? '<a class="btn-main" data-dl="' + it.slug + '" href="' + esc(dlUrl(it)) + '" target="_blank" rel="noopener">' + ic(it.kind === "situs" ? "globe" : "download") + label + "</a>"
     : '<button class="btn-main" type="button" disabled>' + esc(soonText(it)) + "</button>" + (it.when && it.when <= 5 && it.updated ? '<p class="dlnote">Rilis ' + esc(it.updated) + ". Tombol Unduh terbuka sendiri di hari rilis.</p>" : "");
   var host = ""; try { host = new URL(it.url).hostname.replace(/^www\./, ""); } catch (e) {}
-  var dlsrc = (it.url && host && it.kind !== "situs") ? '<p class="dlnote">Diunduh dari ' + esc(host) + ". File ada di tautan pengembang, bukan di server Appora.</p>" : "";
+  var dlsrc = (it.url && host && it.kind !== "situs") ? '<p class="dlnote">Diunduh dari ' + esc(host) + (". " + (host === location.hostname ? "File ada di Appora dan diunduh langsung, tanpa membuka GitHub." : "File ada di tautan pengembang, bukan di server Appora.") + "</p>") : "";
   var dlnote = dlsrc + (got ? '<p class="dlnote">' + (upd ? "Versi baru tersedia. " : "") + "Terakhir diunduh " + esc(fmtDate(got.t)) + (got.v ? ", versi " + esc(got.v) : "") + "</p>" : "");
   var inst = "";
   if (got && it.kind !== "situs" && it.url) {
@@ -792,7 +901,7 @@ function detailHtml(it) {
   var hist = "";
   for (var h = 5; h >= 1; h--) hist += "<div><span>" + h + '</span><i><b style="width:' + (n ? Math.round(cnt[h] / n * 100) : 0) + '%"></b></i></div>';
   return '<div class="appbar"><button class="iconbtn" type="button" data-back="1" aria-label="Kembali">' + ic("back") + '</button><div class="grow"></div><button class="iconbtn r" type="button" data-go="cari" aria-label="Cari">' + ic("search") + "</button></div>" +
-    '<div class="head">' + tile(it, 76) + '<div class="tx"><h1>' + esc(it.name) + '</h1><span class="dev">' + (it.dev ? esc(it.dev) : DEV) + '</span><span class="cat">' + esc(it.cat) + "</span></div></div>" +
+    '<div class="head">' + tile(it, 76) + '<div class="tx"><h1>' + esc(it.name) + '</h1><span class="dev">' + (it.dev ? esc(it.dev) : DEV) + '</span><span class="cat">' + esc(it.cat) + "</span></div>" + ringBtn(it) + "</div>" +
     '<div class="stats"><div class="stat"><b>' + avg + " " + ic("star", "fill") + "</b><small>" + (n ? n + " ulasan" : "Belum ada ulasan") + "</small></div>" +
     '<div class="stat"><b>' + esc(it.size || "—") + "</b><small>Ukuran</small></div>" +
     '<div class="stat"><b>' + esc(it.version || "—") + "</b><small>Versi</small></div>" +
@@ -825,7 +934,7 @@ function profileHtml() {
   if (ups.length) {
     h += '<div class="list">' + ups.map(function (it) {
       var from = d[it.slug].v;
-      return pRow(it, esc((from ? "v" + from + " → " : "") + "v" + it.version), '<a class="mini fillb" data-dl="' + it.slug + '" href="' + esc(it.url) + '" target="_blank" rel="noopener">Perbarui</a>');
+      return pRow(it, esc((from ? "v" + from + " → " : "") + "v" + it.version), '<a class="mini fillb" data-dl="' + it.slug + '" href="' + esc(dlUrl(it)) + '" target="_blank" rel="noopener">Perbarui</a>');
     }).join("") + "</div>";
   } else {
     h += '<div class="empty">' + ic("download") + "<b>" + (got.length ? "Semua sudah terbaru" : "Belum ada yang diunduh") + "</b><span>" + (got.length ? "Tidak ada pembaruan untuk aplikasi yang kamu unduh." : "Aplikasi yang kamu unduh dari Appora dan pembaruannya muncul di sini.") + "</span></div>";
@@ -845,7 +954,7 @@ function profileHtml() {
   if (got.length) {
     h += '<div class="list">' + got.map(function (it) {
       var i = d[it.slug];
-      var act = it.url ? '<a class="mini" data-dl="' + it.slug + '" href="' + esc(it.url) + '" target="_blank" rel="noopener">Unduh lagi</a>' : "";
+      var act = it.url ? '<a class="mini" data-dl="' + it.slug + '" href="' + esc(dlUrl(it)) + '" target="_blank" rel="noopener">Unduh lagi</a>' : "";
       return pRow(it, esc((i.v ? "Versi " + i.v + " • " : "") + fmtDate(i.t)), act);
     }).join("") + "</div>";
   } else {
@@ -2331,9 +2440,16 @@ route();
         var vn = F.slug + "-demo." + (vf.type === "video/webm" ? "webm" : "mp4");
         upMsg("Mengunggah video (" + Math.max(1, Math.round(vf.size / 1048576)) + " MB)...");
         (await putOrSave(vn, vf)) ? up++ : local++; F.video = vn;
+      } else if (k === "apk") {
+        var af = files[0];
+        if (!/\.apk$/i.test(af.name)) throw "Pilih file berakhiran .apk.";
+        if (af.size > 40 * 1048576) throw "APK lebih dari 40 MB. Pakai tautan rilis GitHub saja.";
+        var an = F.slug + (F.version ? "-" + String(F.version).replace(/[^0-9A-Za-z.]/g, "") : "") + ".apk";
+        upMsg("Mengunggah APK (" + Math.max(1, Math.round(af.size / 1048576)) + " MB)...");
+        if (await putOrSave(an, af)) { up++; F.url = location.origin + location.pathname.replace(/[^\/]*$/, "") + an; } else local++;
       }
       var set = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
-      set("dp-logo", F.logo); set("dp-shots", F.shots); set("dp-video", F.video);
+      set("dp-logo", F.logo); set("dp-shots", F.shots); set("dp-video", F.video); set("dp-url", F.url);
       refreshOut();
       upMsg(up ? up + " file terunggah ke repo. Tunggu 1 sampai 2 menit sebelum tampil di situs." : local + " file disimpan di folder Download. Unggah ke repo appora (Add file → Upload files) dengan nama yang sama.");
     } catch (er) { upMsg(String(er), true); }
@@ -2389,7 +2505,7 @@ route();
       (full ? field("version", "Versi", input("version", F.version, "1.0"), "Naikkan setiap rilis baru supaya pengguna melihat tombol Perbarui.") : "") +
       (full && isApk ? field("size", "Ukuran", input("size", F.size, "12 MB")) : "") +
       (F.rel === "sekarang" ? field("updated", "Tanggal rilis", input("updated", F.updated, "13 Nov 2026")) : "") +
-      (full ? field("url", isApk ? "Tautan unduhan APK" : "Alamat situs", input("url", F.url, "https://...", 'inputmode="url"'),
+      (full ? field("url", isApk ? "Tautan unduhan APK" : "Alamat situs", input("url", F.url, "https://...", 'inputmode="url"') + (isApk ? '<div style="margin-top:8px"><label class="dv-btn" for="dp-pick-apk">Pilih file APK dari HP</label><input class="dv-file" id="dp-pick-apk" type="file" accept=".apk,application/vnd.android.package-archive"></div>' : ""),
         isApk ? 'Boleh dari mana saja, misalnya rilis GitHub, Google Drive, atau situsmu. <a href="' + REL_URL + '" target="_blank" rel="noopener">Buat rilis GitHub</a>.' : "Alamat lengkap situsmu, diawali https://") : "") +
       field("logo", "Logo (boleh kosong)", input("logo", F.logo, "aplikasi.png") + picker("logo", "image/*", false), "Unggah gambarnya ke repo dulu, lalu tulis nama file-nya di sini.") +
       field("shots", "Tangkapan layar (boleh kosong)", '<textarea class="dv-in" id="dp-shots" style="min-height:96px" placeholder="aod-1.png&#10;aod-2.png" autocapitalize="off">' + esc(F.shots) + "</textarea>" + picker("shots", "image/*", true), "Satu nama file per baris, maksimal 8. Unggah gambarnya ke repo dulu (JPG lebih ringan dari PNG).") +
