@@ -26,5 +26,5 @@
   Lebih mudah: buka Appora, menu Developer, isi formulir, lalu tempel hasilnya tepat di bawah baris window.APPORA_APPS = [
 */
 window.APPORA_APPS = [
-  { slug: "aod", name: "AOD", kind: "apk", cat: "Alat", short: "AOD untuk handphone layar IPS", desc: "AOD ini untuk handphone yang tidak mendukung dan bisa di gunakan di layar IPS", version: "1.0.6", size: "74 KB", updated: "15 Nov 2026", url: "https://github.com/kingkaff13-boop/aod-poco/releases/latest/download/app-debug.apk", logo: "aod.png" },  
+    { slug: "robot-island", name: "robot island", kind: "apk", cat: "Alat", short: "digunakan untuk beraktivitas", desc: "Robot island yaitu robot yg diam di pil untuk menemani kita sehari hari", version: "1.190", size: "", updated: "13 Des 2026", url: "https://github.com/kingkaff13-boop/dynamic-island/releases/tag/build-18", logo: "robot-island.png", shots: ["robot-island-1.jpg", "robot-island-2.jpg", "robot-island-3.jpg", "robot-island-4.jpg", "robot-island-5.jpg", "robot-island-6.jpg", "robot-island-7.jpg", "robot-island-8.jpg"] },
 ];
