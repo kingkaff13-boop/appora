@@ -1,0 +1,52 @@
+{
+ "name": "Pindai virus aplikasi",
+ "on": {
+  "push": {
+   "paths": [
+    "apps.js",
+    "scan_apps.py",
+    "**/*.apk",
+    ".github/workflows/scan.yml"
+   ]
+  },
+  "workflow_dispatch": {},
+  "schedule": [
+   {
+    "cron": "0 3 * * 1"
+   }
+  ]
+ },
+ "permissions": {
+  "contents": "write"
+ },
+ "concurrency": {
+  "group": "scan",
+  "cancel-in-progress": false
+ },
+ "jobs": {
+  "scan": {
+   "runs-on": "ubuntu-latest",
+   "steps": [
+    {
+     "uses": "actions/checkout@v4"
+    },
+    {
+     "name": "Pasang ClamAV",
+     "run": "sudo apt-get update && sudo apt-get install -y clamav && (sudo systemctl stop clamav-freshclam || true) && for i in 1 2 3; do sudo freshclam && break || sleep 20; done"
+    },
+    {
+     "name": "Pindai",
+     "env": {
+      "GITHUB_TOKEN": "${{ github.token }}",
+      "VT_API_KEY": "${{ secrets.VT_API_KEY }}"
+     },
+     "run": "python3 scan_apps.py"
+    },
+    {
+     "name": "Simpan hasil",
+     "run": "git config user.name github-actions && git config user.email actions@users.noreply.github.com && git add scan.json && if git diff --cached --quiet; then echo Tidak ada perubahan; else git commit -m 'Hasil pindai virus' && git pull --rebase && git push; fi"
+    }
+   ]
+  }
+ }
+}
