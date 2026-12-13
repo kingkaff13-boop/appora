@@ -2259,6 +2259,38 @@ route();
     if (r.status === 403 || r.status === 404) throw "Token tidak punya izin menulis ke repo appora. Pastikan Contents: Read and write.";
     if (!r.ok) throw "Gagal mengunggah (kode " + r.status + ").";
   }
+  async function publishDirect(f) {
+    var msg = document.getElementById("dp-msg"), set = function (t, err) { if (msg) { msg.textContent = t; msg.style.color = err ? "var(--bad)" : "var(--ink-soft)"; } };
+    if (!tok()) { set("Sambungkan GitHub dulu (kotak Sambungkan GitHub di atas), atau pakai Salin.", true); return; }
+    if (busy) return;
+    busy = true; set("Menerbitkan...");
+    try {
+      var api = "https://api.github.com/repos/" + GH_REPO + "/contents/apps.js", H = { Authorization: "Bearer " + tok(), Accept: "application/vnd.github+json" };
+      var g = await fetch(api + "?ref=" + GH_BR, { headers: H });
+      if (g.status === 401) throw "Token ditolak atau kedaluwarsa. Buat token baru.";
+      if (!g.ok) throw "Gagal membaca apps.js (kode " + g.status + ").";
+      var j = await g.json(), txt = decodeURIComponent(escape(atob(j.content.replace(/\s/g, ""))));
+      var line = block(f), mk = "window.APPORA_APPS = [", i = txt.lastIndexOf(mk);
+      if (i < 0) throw "apps.js tidak punya baris window.APPORA_APPS = [.";
+      var rx = new RegExp("^[ \\t]*\\{\\s*slug:\\s*\"" + f.slug.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&") + "\"[^\\n]*$", "m"), exists = rx.test(txt), out2;
+      if (f.mode === "ubah") {
+        if (!exists) throw "Aplikasi dengan slug itu tidak ditemukan di apps.js.";
+        out2 = txt.replace(rx, function () { return line; });
+      } else {
+        if (exists) throw "Sudah ada aplikasi dengan slug itu. Pakai Ubah yang ada, atau ganti nama.";
+        var e0 = txt.indexOf("\n", i);
+        out2 = txt.slice(0, e0 + 1) + line + "\n" + txt.slice(e0 + 1);
+      }
+      var body = { message: (f.mode === "ubah" ? "Perbarui " : "Terbitkan ") + f.name.trim() + " dari Appora", content: btoa(unescape(encodeURIComponent(out2))), branch: GH_BR, sha: j.sha };
+      var r = await fetch(api, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, H), body: JSON.stringify(body) });
+      if (r.status === 401) throw "Token ditolak atau kedaluwarsa. Buat token baru.";
+      if (r.status === 403 || r.status === 404) throw "Token tidak punya izin menulis ke repo appora. Pastikan Contents: Read and write.";
+      if (r.status === 409 || r.status === 422) throw "apps.js baru saja berubah. Coba ketuk lagi.";
+      if (!r.ok) throw "Gagal menerbitkan (kode " + r.status + ").";
+      set("Berhasil terbit. Muncul di Appora sekitar satu menit lagi.");
+    } catch (er) { set(typeof er === "string" ? er : "Gagal menerbitkan. Cek koneksi.", true); }
+    busy = false;
+  }
   function saveLocal(blob, name) {
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
@@ -2365,6 +2397,7 @@ route();
       '<small id="dp-up" style="display:block;min-height:18px"></small>' +
       '<div class="dv-f"><div class="lb">Hasil untuk apps.js</div><pre id="dp-out" style="margin:0;padding:12px;border-radius:10px;background:var(--surface);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--ink)"></pre></div>' +
       '<div id="dp-howto" class="dv-note"></div>' +
+      '<button class="dv-go" type="button" data-dp="pub" style="width:100%;margin-bottom:10px">Terbitkan langsung ke GitHub</button>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="dv-go" type="button" data-dp="copy" style="flex:1;min-width:140px">Salin</button>' +
       '<a class="dv-btn" id="dp-open" href="' + EDIT_URL + '" target="_blank" rel="noopener" style="flex:1;min-width:140px;justify-content:center;text-decoration:none">Buka apps.js</a></div>' +
       '<small id="dp-msg" style="color:var(--ink-soft);min-height:18px"></small></div>';
@@ -2373,8 +2406,8 @@ route();
   function howto() {
     var pre = F.rel === "jadwal" ? "<b>Terjadwal:</b> aplikasi tampil Segera dan hitung mundur, lalu terbuka otomatis pada " + labelAhead(F.days) + ". " : F.rel === "segera" ? "<b>Segera:</b> aplikasi tampil dengan label Segera. Saat siap, buka halaman ini lagi, pilih Ubah yang ada, lalu Sekarang atau Terjadwal. " : "";
     return pre + (F.mode === "baru"
-      ? "<b>Cara menempel:</b> di apps.js ketuk ikon pensil, cari baris <code>window.APPORA_APPS = [</code>, lalu tempel hasilnya <b>tepat di bawahnya</b> (baris baru). Ketuk Commit changes."
-      : "<b>Cara mengganti:</b> di apps.js ketuk ikon pensil, cari baris yang diawali <code>{ slug: " + esc(q(F.slug)) + "</code>, hapus baris lama itu, lalu tempel hasil ini. Ketuk Commit changes.");
+      ? "<b>Cara cepat:</b> ketuk Terbitkan langsung (GitHub harus tersambung).<br><b>Cara manual:</b> di apps.js ketuk ikon pensil, cari baris <code>window.APPORA_APPS = [</code>, lalu tempel hasilnya <b>tepat di bawahnya</b> (baris baru). Ketuk Commit changes."
+      : "<b>Cara cepat:</b> ketuk Terbitkan langsung (GitHub harus tersambung).<br><b>Cara manual:</b> di apps.js ketuk ikon pensil, cari baris yang diawali <code>{ slug: " + esc(q(F.slug)) + "</code>, hapus baris lama itu, lalu tempel hasil ini. Ketuk Commit changes.");
   }
 
   function refreshOut() {
@@ -2383,6 +2416,7 @@ route();
     ["name", "slug", "short", "url", "shots", "video"].forEach(function (k) { var el = document.getElementById("dp-e-" + k); if (el) el.textContent = e[k] || ""; });
     out.textContent = block(F);
     var h = document.getElementById("dp-howto"); if (h) h.innerHTML = howto();
+    var btn2 = document.querySelector('[data-dp="pub"]'); if (btn2) { btn2.disabled = !!Object.keys(e).length; btn2.style.opacity = btn2.disabled ? "0.5" : "1"; }
     var btn = document.querySelector('[data-dp="copy"]');
     if (btn) { btn.disabled = !!Object.keys(e).length; btn.style.opacity = btn.disabled ? "0.5" : "1"; }
   }
@@ -2452,6 +2486,7 @@ route();
       setTok(tv); render(); return;
     }
     if (v === "ghoff") { setTok(""); render(); return; }
+    if (v === "pub") { if (!b.disabled) publishDirect(F); return; }
     if (v === "copy") { if (!b.disabled) copyText(block(F)); return; }
     var p = v.split(":");
     if (p[0] === "kind") { F.kind = p[1]; render(); return; }
