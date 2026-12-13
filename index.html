@@ -576,7 +576,7 @@ textarea.dv-in { min-height: 130px; resize: vertical; line-height: 1.5; }
   </nav>
 </div>
 
-<script src="apps.js"></script>
+<script>document.write('<script src="apps.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
 /* Daftar proyek. Isi "url" dengan tautan unduhan (misalnya rilis GitHub), lalu "version", "size", "updated", supaya tombol Unduh aktif dan info aplikasinya terisi. */
 var ITEMS = (window.APPORA_APPS || []).map(function (a) {
