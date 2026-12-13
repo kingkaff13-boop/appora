@@ -2321,7 +2321,7 @@ route();
   function ghBox() {
     var on = !!tok();
     return '<div class="dv-note" id="dp-gh">' + (on
-      ? "<b>GitHub tersambung.</b> Gambar dan video dari galeri langsung diunggah ke repo. " + '<button type="button" class="dv-btn" data-dp="ghoff" style="margin-top:8px">Putuskan</button>'
+      ? "<b>GitHub tersambung.</b> Gambar dan video dari galeri langsung diunggah ke repo. " + '<button type="button" class="dv-btn" data-dp="ghoff" style="margin-top:8px">Putuskan</button>' + '<button type="button" class="dv-btn" data-dp="tidy" style="margin-top:8px;margin-left:8px">Rapikan penyimpanan</button><small id="dp-tidy" style="display:block;margin-top:6px"></small>'
       : "<b>Sambungkan GitHub (sekali saja)</b><br>Dengan ini, gambar dan video yang kamu pilih dari galeri langsung terunggah ke repo. Tanpa ini, hasil pilihan disimpan ke folder Download dan kamu unggah sendiri." +
         '<input class="dv-in" id="dp-token" type="password" placeholder="Tempel token GitHub (github_pat_...)" autocomplete="off" autocapitalize="off" style="margin-top:8px">' +
         '<button type="button" class="dv-btn" data-dp="gson" style="margin-top:8px">Simpan token</button>') +
@@ -2378,6 +2378,67 @@ route();
     if (r.status === 403 || r.status === 404) throw "Token tidak punya izin menulis ke repo appora. Pastikan Contents: Read and write.";
     if (!r.ok) throw "Gagal mengunggah (kode " + r.status + ").";
   }
+  var tidyPlan = null;
+  async function tidyStorage(btn) {
+    var msg = document.getElementById("dp-tidy"), set = function (t, err) { if (msg) { msg.textContent = t; msg.style.color = err ? "var(--bad)" : "var(--ink-soft)"; } };
+    if (!tok()) { set("Sambungkan GitHub dulu.", true); return; }
+    if (busy) return;
+    busy = true;
+    try {
+      var base = "https://api.github.com/repos/" + GH_REPO, H = { Authorization: "Bearer " + tok(), Accept: "application/vnd.github+json", "Content-Type": "application/json" };
+      var call = async function (path, o) {
+        var r = await fetch(base + path, o ? { method: o.m, headers: H, body: JSON.stringify(o.b) } : { headers: H });
+        if (r.status === 401) throw "Token ditolak atau kedaluwarsa. Buat token baru.";
+        if (r.status === 403 || r.status === 404) throw "Token tidak punya izin untuk repo ini. Pastikan Contents: Read and write.";
+        if (!r.ok) throw "Gagal (kode " + r.status + "). Coba lagi.";
+        return r.json();
+      };
+      if (!tidyPlan) {
+        set("Memeriksa isi repo...");
+        var head = (await call("/git/ref/heads/" + GH_BR)).object.sha, cm = await call("/git/commits/" + head);
+        var tr = await call("/git/trees/" + cm.tree.sha + "?recursive=1"), blobs = {};
+        tr.tree.forEach(function (t) { if (t.type === "blob") blobs[t.path] = t.sha; });
+        var af = await call("/contents/apps.js?ref=" + GH_BR), txt = decodeURIComponent(escape(atob(af.content.replace(/\s/g, ""))));
+        var site = location.origin + location.pathname.replace(/[^\/]*$/, ""), moves = {};
+        var ext = function (p) { return (/\.[A-Za-z0-9]+$/.exec(p) || [".bin"])[0].toLowerCase(); };
+        var fix = function (v, dir, name) {
+          var p = v.indexOf(site) === 0 ? v.slice(site.length) : v;
+          if (/^[a-z][a-z0-9+.-]*:/i.test(p) || p.indexOf("/") >= 0 || !blobs[p]) return v;
+          var to = moves[p] || (dir + name(p));
+          if (blobs[to] && !moves[p]) return v;
+          moves[p] = to;
+          return (v.indexOf(site) === 0 ? site : "") + to;
+        };
+        var out = txt.split("\n").map(function (line) {
+          var m = /^\s*\{\s*slug:\s*"([^"]+)"/.exec(line); if (!m) return line;
+          var dir = "apps/" + m[1] + "/";
+          line = line.replace(/(\blogo:\s*)"([^"]*)"/, function (x, a, v) { return a + '"' + fix(v, dir, function (p) { return "logo" + ext(p); }) + '"'; });
+          line = line.replace(/(\bvideo:\s*)"([^"]*)"/, function (x, a, v) { return a + '"' + fix(v, dir, function (p) { return "demo" + ext(p); }) + '"'; });
+          line = line.replace(/(\burl:\s*)"([^"]*\.apk)"/i, function (x, a, v) { return a + '"' + fix(v, dir, function (p) { return p; }) + '"'; });
+          line = line.replace(/(\bshots:\s*)\[([^\]]*)\]/, function (x, a, list) { var i = 0; return a + "[" + list.replace(/"([^"]*)"/g, function (y, v) { i++; return '"' + fix(v, dir, function (p) { return "shot-" + i + ext(p); }) + '"'; }) + "]"; });
+          return line;
+        });
+        var n = Object.keys(moves).length;
+        if (!n) { set("Penyimpanan sudah rapi. Tidak ada file yang perlu dipindah."); busy = false; return; }
+        var dirs = {}; Object.keys(moves).forEach(function (k) { dirs[moves[k].split("/")[1]] = 1; });
+        tidyPlan = { head: head, base: cm.tree.sha, blobs: blobs, moves: moves, text: out.join("\n") };
+        btn.textContent = "Ya, rapikan sekarang";
+        set("Akan memindahkan " + n + " file ke " + Object.keys(dirs).length + " folder di apps/. Isi file tidak berubah. Ketuk lagi untuk melanjutkan.");
+        busy = false; return;
+      }
+      set("Merapikan...");
+      var P = tidyPlan, ent = [];
+      Object.keys(P.moves).forEach(function (from) { ent.push({ path: P.moves[from], mode: "100644", type: "blob", sha: P.blobs[from] }); ent.push({ path: from, mode: "100644", type: "blob", sha: null }); });
+      var nb = await call("/git/blobs", { m: "POST", b: { content: P.text, encoding: "utf-8" } });
+      ent.push({ path: "apps.js", mode: "100644", type: "blob", sha: nb.sha });
+      var nt = await call("/git/trees", { m: "POST", b: { base_tree: P.base, tree: ent } });
+      var nc = await call("/git/commits", { m: "POST", b: { message: "Rapikan penyimpanan: file aplikasi dipindah ke folder apps/", tree: nt.sha, parents: [P.head] } });
+      await call("/git/refs/heads/" + GH_BR, { m: "PATCH", b: { sha: nc.sha } });
+      tidyPlan = null; btn.textContent = "Rapikan penyimpanan";
+      set("Selesai. Muncul di Appora sekitar satu menit lagi.");
+    } catch (er) { tidyPlan = null; if (btn) btn.textContent = "Rapikan penyimpanan"; set(typeof er === "string" ? er : "Gagal merapikan. Cek koneksi.", true); }
+    busy = false;
+  }
   async function publishDirect(f) {
     var msg = document.getElementById("dp-msg"), set = function (t, err) { if (msg) { msg.textContent = t; msg.style.color = err ? "var(--bad)" : "var(--ink-soft)"; } };
     if (!tok()) { set("Sambungkan GitHub dulu (kotak Sambungkan GitHub di atas), atau pakai Salin.", true); return; }
@@ -2419,9 +2480,9 @@ route();
     saveLocal(blob, path); return false;
   }
   function nextShotName() {
-    var re = new RegExp("^" + F.slug.replace(/[-]/g, "\\-") + "-(\\d+)\\.jpg$"), n = 0;
+    var re = new RegExp("^apps/" + F.slug.replace(/[-]/g, "\\-") + "/shot-(\\d+)\\.jpg$"), n = 0;
     shotList(F).forEach(function (x) { var m = re.exec(x); if (m) n = Math.max(n, +m[1]); });
-    return F.slug + "-" + (n + 1) + ".jpg";
+    return "apps/" + F.slug + "/shot-" + (n + 1) + ".jpg";
   }
   async function onPick(k, files) {
     if (busy || !files || !files.length) return;
@@ -2430,7 +2491,7 @@ route();
     try {
       if (k === "logo") {
         upMsg("Menyiapkan logo...");
-        var lb = await procLogo(files[0]), ln = F.slug + ".png";
+        var lb = await procLogo(files[0]), ln = "apps/" + F.slug + "/logo.png";
         (await putOrSave(ln, lb)) ? up++ : local++; F.logo = ln;
       } else if (k === "shots") {
         var list = shotList(F), room = 8 - list.length;
@@ -2447,14 +2508,14 @@ route();
         var vf = files[0];
         if (!/^video\/(mp4|webm)$/.test(vf.type)) throw "Pilih video MP4 atau WebM.";
         if (vf.size > 25 * 1048576) throw "Video lebih dari 25 MB. Pakai tautan YouTube saja.";
-        var vn = F.slug + "-demo." + (vf.type === "video/webm" ? "webm" : "mp4");
+        var vn = "apps/" + F.slug + "/demo." + (vf.type === "video/webm" ? "webm" : "mp4");
         upMsg("Mengunggah video (" + Math.max(1, Math.round(vf.size / 1048576)) + " MB)...");
         (await putOrSave(vn, vf)) ? up++ : local++; F.video = vn;
       } else if (k === "apk") {
         var af = files[0];
         if (!/\.apk$/i.test(af.name)) throw "Pilih file berakhiran .apk.";
         if (af.size > 40 * 1048576) throw "APK lebih dari 40 MB. Pakai tautan rilis GitHub saja.";
-        var an = F.slug + (F.version ? "-" + String(F.version).replace(/[^0-9A-Za-z.]/g, "") : "") + ".apk";
+        var an = "apps/" + F.slug + "/" + F.slug + (F.version ? "-" + String(F.version).replace(/[^0-9A-Za-z.]/g, "") : "") + ".apk";
         upMsg("Mengunggah APK (" + Math.max(1, Math.round(af.size / 1048576)) + " MB)...");
         if (await putOrSave(an, af)) { up++; F.url = location.origin + location.pathname.replace(/[^\/]*$/, "") + an; } else local++;
       }
@@ -2612,6 +2673,7 @@ route();
       setTok(tv); render(); return;
     }
     if (v === "ghoff") { setTok(""); render(); return; }
+    if (v === "tidy") { tidyStorage(b); return; }
     if (v === "pub") { if (!b.disabled) publishDirect(F); return; }
     if (v === "copy") { if (!b.disabled) copyText(block(F)); return; }
     var p = v.split(":");
