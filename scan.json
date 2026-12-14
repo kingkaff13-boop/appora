@@ -1,9 +1,9 @@
 {
- "generated": "2026-12-13",
+ "generated": "2026-12-14",
  "apps": {
   "aod": {
    "src": "https://github.com/kingkaff13-boop/aod-poco/releases/tag/v1.0.6",
-   "at": "2026-12-13",
+   "at": "2026-12-14",
    "note": "Tautan rilis diubah ke file app-debug.apk",
    "file": "https://github.com/kingkaff13-boop/aod-poco/releases/download/v1.0.6/app-debug.apk",
    "status": "ok",
@@ -12,11 +12,11 @@
    "mb": 0.07,
    "sha256": "b397168fe0a70afac147b9e4de117d25f5c0ff8a726383c84c981d5a83da8e1a",
    "apk": true,
-   "by": "ClamAV 1.5.5/28209/Sat Dec 12 06:27:29 2026"
+   "by": "ClamAV 1.5.5/28211/Mon Dec 14 06:24:55 2026"
   },
   "robot-island": {
    "src": "https://github.com/kingkaff13-boop/dynamic-island/releases/tag/build-18",
-   "at": "2026-12-13",
+   "at": "2026-12-14",
    "note": "Tautan rilis diubah ke file app-debug.apk",
    "file": "https://github.com/kingkaff13-boop/dynamic-island/releases/download/build-18/app-debug.apk",
    "status": "ok",
@@ -25,7 +25,7 @@
    "mb": 0.98,
    "sha256": "966e688e93a331ce014a6b985ac99c038a205cb9198f3d0f03c0022558836930",
    "apk": true,
-   "by": "ClamAV 1.5.5/28209/Sat Dec 12 06:27:29 2026"
+   "by": "ClamAV 1.5.5/28211/Mon Dec 14 06:24:55 2026"
   }
  }
 }
